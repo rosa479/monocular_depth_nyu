@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Monocular Depth Estimation</title>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.1/dist/ort.min.js"></script>
+<style>
+  :root {
+    --bg: #0b0b13;
+    --surface: #13131f;
+    --border: #1e1e30;
+    --accent: #f98e09;
+    --accent2: #7b5ea7;
+    --text: #e8e8f0;
+    --muted: #7070a0;
+    --green: #3ddc84;
+    --red: #ff4d6d;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    line-height: 1.6;
+  }
+
+  /* NAV */
+  nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 2rem;
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    background: var(--bg);
+    z-index: 10;
+  }
+  nav .logo { font-weight: 700; font-size: 0.95rem; letter-spacing: 0.02em; }
+  nav .logo span { color: var(--accent); }
+  nav a {
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 0.88rem;
+    transition: color 0.2s;
+  }
+  nav a:hover { color: var(--text); }
+  nav .links { display: flex; gap: 1.5rem; align-items: center; }
+  nav .gh-btn {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.35rem 0.8rem;
+    color: var(--text) !important;
+    font-size: 0.85rem;
+  }
+  nav .gh-btn:hover { border-color: var(--accent); }
+
+  /* HERO */
+  .hero {
+    max-width: 860px;
+    margin: 5rem auto 3rem;
+    padding: 0 2rem;
+    text-align: center;
+  }
+  .hero .tag {
+    display: inline-block;
+    background: rgba(249, 142, 9, 0.1);
+    border: 1px solid rgba(249, 142, 9, 0.3);
+    color: var(--accent);
+    font-size: 0.78rem;
+    padding: 0.3rem 0.8rem;
+    border-radius: 99px;
+    margin-bottom: 1.2rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .hero h1 {
+    font-size: clamp(2rem, 5vw, 3.2rem);
+    font-weight: 800;
+    line-height: 1.15;
+    margin-bottom: 1rem;
+    background: linear-gradient(135deg, #fff 40%, var(--accent));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  .hero p {
+    color: var(--muted);
+    font-size: 1.05rem;
+    max-width: 580px;
+    margin: 0 auto 2rem;
+  }
+
+  /* DEMO SECTION */
+  .demo-section {
+    max-width: 1100px;
+    margin: 0 auto 5rem;
+    padding: 0 2rem;
+  }
+  .demo-controls {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+    flex-wrap: wrap;
+  }
+  .btn {
+    padding: 0.6rem 1.4rem;
+    border-radius: 8px;
+    border: none;
+    cursor: pointer;
+    font-size: 0.9rem;
+    font-weight: 600;
+    transition: all 0.2s;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: #000;
+  }
+  .btn-primary:hover { background: #ffad40; }
+  .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-ghost {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+  .btn-ghost:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .status-pill {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.84rem;
+    color: var(--muted);
+    margin-left: auto;
+  }
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    flex-shrink: 0;
+  }
+  .status-dot.loading { background: var(--accent); animation: pulse 1s infinite; }
+  .status-dot.ready   { background: var(--green); }
+  .status-dot.error   { background: var(--red); }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  .canvases {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+  }
+  .canvas-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    position: relative;
+  }
+  .canvas-label {
+    position: absolute;
+    top: 0.75rem;
+    left: 0.75rem;
+    background: rgba(11,11,19,0.75);
+    backdrop-filter: blur(6px);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.2rem 0.6rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text);
+    z-index: 2;
+  }
+  .fps-pill {
+    position: absolute;
+    top: 0.75rem;
+    right: 0.75rem;
+    background: rgba(249,142,9,0.15);
+    border: 1px solid rgba(249,142,9,0.3);
+    border-radius: 6px;
+    padding: 0.2rem 0.6rem;
+    font-size: 0.75rem;
+    color: var(--accent);
+    z-index: 2;
+    font-variant-numeric: tabular-nums;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    aspect-ratio: 384 / 288;
+    background: #08081a;
+  }
+  video { display: none; }
+
+  /* METRICS */
+  .section {
+    max-width: 860px;
+    margin: 0 auto 4rem;
+    padding: 0 2rem;
+  }
+  .section-label {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--accent);
+    margin-bottom: 0.5rem;
+    font-weight: 700;
+  }
+  .section h2 {
+    font-size: 1.6rem;
+    font-weight: 700;
+    margin-bottom: 1.5rem;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+  }
+  th {
+    text-align: left;
+    padding: 0.7rem 1rem;
+    border-bottom: 1px solid var(--border);
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  td {
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+  tr:last-child td { border-bottom: none; }
+  tr.highlight td { background: rgba(249,142,9,0.06); }
+  .badge {
+    display: inline-block;
+    background: rgba(61,220,132,0.12);
+    border: 1px solid rgba(61,220,132,0.25);
+    color: var(--green);
+    border-radius: 4px;
+    padding: 0.1rem 0.4rem;
+    font-size: 0.75rem;
+    margin-left: 0.5rem;
+  }
+  .badge.neg {
+    background: rgba(249,142,9,0.1);
+    border-color: rgba(249,142,9,0.25);
+    color: var(--accent);
+  }
+
+  /* ARCH */
+  .arch-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+    margin-top: 1rem;
+  }
+  .arch-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1.2rem;
+  }
+  .arch-card .icon { font-size: 1.5rem; margin-bottom: 0.5rem; }
+  .arch-card h3 { font-size: 0.95rem; font-weight: 700; margin-bottom: 0.3rem; }
+  .arch-card p { font-size: 0.82rem; color: var(--muted); }
+  .arch-card code {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 0.78rem;
+    color: var(--accent);
+    background: rgba(249,142,9,0.08);
+    padding: 0.1rem 0.3rem;
+    border-radius: 3px;
+  }
+
+  /* STACK */
+  .stack-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 1rem;
+  }
+  .stack-pill {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.3rem 0.7rem;
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+
+  footer {
+    border-top: 1px solid var(--border);
+    padding: 2rem;
+    text-align: center;
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+  footer a { color: var(--accent); text-decoration: none; }
+
+  @media (max-width: 640px) {
+    .canvases { grid-template-columns: 1fr; }
+    .arch-grid { grid-template-columns: 1fr; }
+    .hero h1 { font-size: 1.8rem; }
+  }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="logo">depth<span>.</span>ai</div>
+  <div class="links">
+    <a href="#demo">Demo</a>
+    <a href="#results">Results</a>
+    <a href="#how">How it works</a>
+    <a href="https://github.com/rosa479/monocular_depth_nyu" class="gh-btn" target="_blank">GitHub →</a>
+  </div>
+</nav>
+
+<section class="hero">
+  <div class="tag">Computer Vision · Deep Learning</div>
+  <h1>Depth From a Single Camera</h1>
+  <p>A neural network that estimates how far away every pixel is from a single RGB image — no stereo cameras, no LIDAR, no special hardware.</p>
+</section>
+
+<section class="demo-section" id="demo">
+  <div class="demo-controls">
+    <button class="btn btn-primary" id="btnStart" onclick="startDemo()">▶ Start Live Demo</button>
+    <button class="btn btn-ghost" id="btnStop" onclick="stopDemo()" disabled>■ Stop</button>
+    <div class="status-pill">
+      <div class="status-dot loading" id="statusDot"></div>
+      <span id="statusText">Loading model…</span>
+    </div>
+  </div>
+
+  <div class="canvases">
+    <div class="canvas-wrap">
+      <div class="canvas-label">RGB Input</div>
+      <canvas id="canvasSrc" width="384" height="288"></canvas>
+    </div>
+    <div class="canvas-wrap">
+      <div class="canvas-label">Predicted Depth</div>
+      <div class="fps-pill" id="fpsEl">—</div>
+      <canvas id="canvasDepth" width="384" height="288"></canvas>
+    </div>
+  </div>
+
+  <video id="video" autoplay playsinline muted></video>
+</section>
+
+<section class="section" id="results">
+  <div class="section-label">Benchmark</div>
+  <h2>Evaluation Results</h2>
+  <p style="color:var(--muted);font-size:0.9rem;margin-bottom:1.2rem;">
+    Evaluated on NYU Depth V2 standard test split (654 images, indoor scenes, max depth 10m).
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Metric</th>
+        <th>AbsRel ↓</th>
+        <th>RMSE ↓</th>
+        <th>δ&lt;1.25 ↑</th>
+        <th>δ&lt;1.25² ↑</th>
+        <th>δ&lt;1.25³ ↑</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="highlight">
+        <td><strong>SILog + edge-aware smoothness</strong></td>
+        <td>0.2004</td>
+        <td>0.805m</td>
+        <td>0.603</td>
+        <td>0.898</td>
+        <td>0.980</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="section" id="how">
+  <div class="section-label">Architecture</div>
+  <h2>How It Works</h2>
+  <p style="color:var(--muted);font-size:0.9rem;margin-bottom:1rem;">
+    The model takes a single RGB image and predicts a per-pixel depth map in one forward pass, entirely on your device.
+  </p>
+  <div class="arch-grid">
+    <div class="arch-card">
+      <div class="icon">🔍</div>
+      <h3>Encoder</h3>
+      <p><code>ResNet-18</code> pretrained on ImageNet. Extracts multi-scale feature maps from the input image.</p>
+    </div>
+    <div class="arch-card">
+      <div class="icon">📐</div>
+      <h3>Decoder</h3>
+      <p>U-Net skip-connection decoder upsamples features back to full resolution, predicting an inverse-depth (disparity) map.</p>
+    </div>
+    <div class="arch-card">
+      <div class="icon">📊</div>
+      <h3>Novel Loss</h3>
+      <p><code>SILog</code> (scale-invariant log loss) + image-gradient-weighted edge-aware smoothness, from scratch in raw PyTorch.</p>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-label">Stack</div>
+  <h2>Tech Stack</h2>
+  <div class="stack-pills">
+    <span class="stack-pill">PyTorch 2.6</span>
+    <span class="stack-pill">ResNet-18</span>
+    <span class="stack-pill">ONNX Runtime Web</span>
+    <span class="stack-pill">OpenCV</span>
+    <span class="stack-pill">NYU Depth V2</span>
+    <span class="stack-pill">fp16 Mixed Precision</span>
+    <span class="stack-pill">SILog Loss</span>
+    <span class="stack-pill">RTX 3050 6GB</span>
+  </div>
+</section>
+
+<footer>
+  Built by <a href="https://github.com/rosa479">Rohan Sah</a> ·
+  <a href="https://github.com/rosa479/monocular_depth_nyu">View source on GitHub</a>
+</footer>
+
+<script>
+  // ─── Config ──────────────────────────────────────────────────────
+  const H = 288, W = 384;
+  ort.env.wasm.numThreads = 1;
+  ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.1/dist/';
+
+  // ─── State ───────────────────────────────────────────────────────
+  let session = null, stream = null, running = false, rafId = null;
+
+  // ─── Elements ────────────────────────────────────────────────────
+  const video      = document.getElementById('video');
+  const canvasSrc  = document.getElementById('canvasSrc');
+  const canvasDepth= document.getElementById('canvasDepth');
+  const ctxSrc     = canvasSrc.getContext('2d');
+  const ctxDepth   = canvasDepth.getContext('2d');
+  const btnStart   = document.getElementById('btnStart');
+  const btnStop    = document.getElementById('btnStop');
+  const fpsEl      = document.getElementById('fpsEl');
+  const statusText = document.getElementById('statusText');
+  const statusDot  = document.getElementById('statusDot');
+
+  function setStatus(msg, state) {
+    statusText.textContent = msg;
+    statusDot.className = 'status-dot ' + (state || '');
+  }
+
+  // ─── Model load (runs on page load) ──────────────────────────────
+  (async () => {
+    try {
+      setStatus('Loading model (57 MB)…', 'loading');
+      session = await ort.InferenceSession.create('./model.onnx', {
+        executionProviders: ['wasm'],
+      });
+      setStatus('Model ready — click Start', 'ready');
+      btnStart.disabled = false;
+    } catch (e) {
+      setStatus('Failed to load model', 'error');
+      console.error(e);
+    }
+  })();
+
+  // ─── Demo controls ───────────────────────────────────────────────
+  async function startDemo() {
+    if (!session) return;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { width: W, height: H } });
+      video.srcObject = stream;
+      await video.play();
+      running = true;
+      btnStart.disabled = true;
+      btnStop.disabled = false;
+      setStatus('Running inference…', 'ready');
+      loop();
+    } catch (e) {
+      setStatus('Webcam access denied', 'error');
+    }
+  }
+
+  function stopDemo() {
+    running = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    btnStart.disabled = false;
+    btnStop.disabled = true;
+    setStatus('Stopped', '');
+    ctxSrc.clearRect(0, 0, W, H);
+    ctxDepth.clearRect(0, 0, W, H);
+    fpsEl.textContent = '—';
+  }
+
+  // ─── Preprocessing ───────────────────────────────────────────────
+  const offscreen = document.createElement('canvas');
+  offscreen.width = W; offscreen.height = H;
+  const offCtx = offscreen.getContext('2d', { willReadFrequently: true });
+
+  function preprocess() {
+    offCtx.drawImage(video, 0, 0, W, H);
+    const { data } = offCtx.getImageData(0, 0, W, H); // RGBA uint8
+    const N = H * W;
+    const f = new Float32Array(3 * N);
+    for (let i = 0; i < N; i++) {
+      f[i]         = data[i * 4]     / 255.0; // R
+      f[N + i]     = data[i * 4 + 1] / 255.0; // G
+      f[2 * N + i] = data[i * 4 + 2] / 255.0; // B
+    }
+    return f;
+  }
+
+  // ─── Magma colormap ──────────────────────────────────────────────
+  const MAGMA = [
+    [0,0,4],[7,3,26],[23,10,55],[47,14,91],[78,18,123],
+    [108,24,130],[137,37,129],[163,52,126],[188,64,121],
+    [211,80,112],[230,100,100],[245,121,86],[254,143,71],
+    [252,167,73],[250,194,96],[252,221,135],[253,245,181],[252,253,191]
+  ];
+  function magma(t) {
+    t = Math.max(0, Math.min(1, t));
+    const pos = t * (MAGMA.length - 1);
+    const lo = Math.floor(pos), hi = Math.min(lo + 1, MAGMA.length - 1);
+    const f = pos - lo;
+    return [
+      MAGMA[lo][0] + f * (MAGMA[hi][0] - MAGMA[lo][0]) | 0,
+      MAGMA[lo][1] + f * (MAGMA[hi][1] - MAGMA[lo][1]) | 0,
+      MAGMA[lo][2] + f * (MAGMA[hi][2] - MAGMA[lo][2]) | 0,
+    ];
+  }
+
+  function renderDepth(disp) {
+    let mn = Infinity, mx = -Infinity;
+    for (let i = 0; i < disp.length; i++) {
+      if (disp[i] < mn) mn = disp[i];
+      if (disp[i] > mx) mx = disp[i];
+    }
+    const range = mx - mn + 1e-7;
+    const img = ctxDepth.createImageData(W, H);
+    for (let i = 0; i < disp.length; i++) {
+      const [r, g, b] = magma((disp[i] - mn) / range);
+      img.data[i * 4]     = r;
+      img.data[i * 4 + 1] = g;
+      img.data[i * 4 + 2] = b;
+      img.data[i * 4 + 3] = 255;
+    }
+    ctxDepth.putImageData(img, 0, 0);
+  }
+
+  // ─── Inference loop ──────────────────────────────────────────────
+  async function loop() {
+    if (!running) return;
+    const t0 = performance.now();
+
+    // draw source
+    ctxSrc.drawImage(video, 0, 0, W, H);
+
+    // infer
+    const input = preprocess();
+    const tensor = new ort.Tensor('float32', input, [1, 3, H, W]);
+    const out = await session.run({ image: tensor });
+    renderDepth(out.disparity.data);
+
+    const ms = (performance.now() - t0) | 0;
+    fpsEl.textContent = `${ms} ms`;
+
+    rafId = requestAnimationFrame(loop);
+  }
+</script>
+</body>
+</html>

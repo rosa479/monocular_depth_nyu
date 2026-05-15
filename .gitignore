@@ -1,0 +1,9 @@
+.venv/
+checkpoints/
+checkpoints_baseline/
+__pycache__/
+*.pyc
+*.pth
+*.mat
+depth_outputs/
+*.log
